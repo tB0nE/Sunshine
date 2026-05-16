@@ -31,6 +31,7 @@ extern "C" {
 #include "stream.h"
 #include "sync.h"
 #include "video.h"
+#include "video/raw.h"
 
 namespace asio = boost::asio;
 
@@ -1089,6 +1090,20 @@ namespace rtsp_stream {
 
     if (config.monitor.videoFormat == 2 && video::active_av1_mode == 1) {
       BOOST_LOG(warning) << "AV1 is disabled, yet the client requested AV1"sv;
+
+      respond(sock, session, &option, 400, "BAD REQUEST", req->sequenceNumber, {});
+      return;
+    }
+
+    if (config.monitor.videoFormat == video::VIDEO_FORMAT_INDEX_RAW && !video::raw_encoder_active) {
+      BOOST_LOG(warning) << "Client requested raw video format but raw encoder is not active"sv;
+
+      respond(sock, session, &option, 400, "BAD REQUEST", req->sequenceNumber, {});
+      return;
+    }
+
+    if (video::raw_encoder_active && config.monitor.videoFormat != video::VIDEO_FORMAT_INDEX_RAW) {
+      BOOST_LOG(warning) << "Raw encoder is active but client requested video format "sv << config.monitor.videoFormat;
 
       respond(sock, session, &option, 400, "BAD REQUEST", req->sequenceNumber, {});
       return;

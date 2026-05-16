@@ -190,6 +190,8 @@ namespace video {
     codec_t hevc;
     codec_t h264;
 
+    codec_t raw;
+
     const codec_t &codec_from_config(const config_t &config) const {
       switch (config.videoFormat) {
         default:
@@ -201,6 +203,8 @@ namespace video {
           return hevc;
         case 2:
           return av1;
+        case 3:
+          return raw;
       }
     }
 
@@ -221,6 +225,8 @@ namespace video {
 
   // encoders
   extern encoder_t software;
+
+  extern encoder_t raw;
 
 #if !defined(__APPLE__)
   extern encoder_t nvenc;  // available for windows and linux
@@ -343,6 +349,7 @@ namespace video {
 
   extern int active_hevc_mode;
   extern int active_av1_mode;
+  extern bool raw_encoder_active;
   extern bool last_encoder_probe_supported_ref_frames_invalidation;
   extern std::array<bool, 3> last_encoder_probe_supported_yuv444_for_codec;  // 0 - H.264, 1 - HEVC, 2 - AV1
 

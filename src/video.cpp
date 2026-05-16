@@ -30,6 +30,7 @@ extern "C" {
 #include "platform/common.h"
 #include "sync.h"
 #include "video.h"
+#include "video/raw.h"
 
 #ifdef _WIN32
 extern "C" {
@@ -1173,12 +1174,14 @@ namespace video {
 #ifdef __APPLE__
     &videotoolbox,
 #endif
-    &software
+    &software,
+    &raw
   };
 
   static encoder_t *chosen_encoder;
   int active_hevc_mode;
   int active_av1_mode;
+  bool raw_encoder_active = false;
   bool last_encoder_probe_supported_ref_frames_invalidation = false;
   std::array<bool, 3> last_encoder_probe_supported_yuv444_for_codec = {};
 
@@ -1606,6 +1609,8 @@ namespace video {
       return encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, frame_timestamp);
     } else if (auto nvenc_session = dynamic_cast<nvenc_encode_session_t *>(&session)) {
       return encode_nvenc(frame_nr, *nvenc_session, packets, channel_data, frame_timestamp);
+    } else if (auto raw_session = dynamic_cast<raw_encode_session_t *>(&session)) {
+      return encode_raw(frame_nr, *raw_session, packets, channel_data, frame_timestamp);
     }
 
     return -1;
@@ -2010,6 +2015,8 @@ namespace video {
     } else if (dynamic_cast<platf::nvenc_encode_device_t *>(encode_device.get())) {
       auto nvenc_encode_device = boost::dynamic_pointer_cast<platf::nvenc_encode_device_t>(std::move(encode_device));
       return make_nvenc_encode_session(config, std::move(nvenc_encode_device));
+    } else if (dynamic_cast<raw_encode_device_t *>(encode_device.get())) {
+      return make_raw_encode_session(config, width, height);
     }
 
     return nullptr;
@@ -2213,6 +2220,8 @@ namespace video {
       result = disp.make_avcodec_encode_device(pix_fmt);
     } else if (dynamic_cast<const encoder_platform_formats_nvenc *>(encoder.platform_formats.get())) {
       result = disp.make_nvenc_encode_device(pix_fmt);
+    } else if (dynamic_cast<const encoder_platform_formats_raw *>(encoder.platform_formats.get())) {
+      result = std::make_unique<raw_encode_device_t>();
     }
 
     if (result) {
@@ -2613,6 +2622,20 @@ namespace video {
   }
 
   bool validate_encoder(encoder_t &encoder, bool expect_failure) {
+    if (encoder.name == "raw"sv) {
+      if (config::video.encoder != "raw"sv) {
+        BOOST_LOG(info) << "Encoder [raw] skipped (not explicitly selected)"sv;
+        return false;
+      }
+      encoder.h264.capabilities.reset();
+      encoder.hevc.capabilities.reset();
+      encoder.av1.capabilities.reset();
+      encoder.raw.capabilities.set();
+      encoder.raw[encoder_t::PASSED] = true;
+      BOOST_LOG(info) << "Encoder [raw] is available for raw frame passthrough"sv;
+      return true;
+    }
+
     const auto output_name {display_device::map_output_name(config::video.output_name)};
     std::shared_ptr<platf::display_t> disp;
 
@@ -2811,6 +2834,12 @@ namespace video {
     last_encoder_probe_supported_ref_frames_invalidation = false;
 
     auto adjust_encoder_constraints = [&](encoder_t *encoder) {
+      if (encoder->name == "raw"sv) {
+        active_hevc_mode = 1;
+        active_av1_mode = 1;
+        return;
+      }
+
       // If we can't satisfy both the encoder and codec requirement, prefer the encoder over codec support
       if (active_hevc_mode == 3 && !encoder->hevc[encoder_t::DYNAMIC_RANGE]) {
         BOOST_LOG(warning) << "Encoder ["sv << encoder->name << "] does not support HEVC Main10 on this system"sv;
@@ -2929,6 +2958,8 @@ namespace video {
 
     auto &encoder = *chosen_encoder;
 
+    raw_encoder_active = (encoder.name == "raw"sv);
+
     last_encoder_probe_supported_ref_frames_invalidation = (encoder.flags & REF_FRAMES_INVALIDATION);
     last_encoder_probe_supported_yuv444_for_codec[0] = encoder.h264[encoder_t::PASSED] &&
                                                        encoder.h264[encoder_t::YUV444];
@@ -2965,6 +2996,10 @@ namespace video {
       BOOST_LOG(debug) << "-------------------"sv;
 
       BOOST_LOG(info) << "Found AV1 encoder: "sv << encoder.av1.name << " ["sv << encoder.name << ']';
+    }
+
+    if (encoder.raw[encoder_t::PASSED]) {
+      BOOST_LOG(info) << "Found Raw encoder: "sv << encoder.raw.name << " ["sv << encoder.name << ']';
     }
 
     if (active_hevc_mode == 0) {

@@ -35,6 +35,7 @@
 #include "utility.h"
 #include "uuid.h"
 #include "video.h"
+#include "video/raw.h"
 
 using namespace std::literals;
 
@@ -758,6 +759,9 @@ namespace nvhttp {
       if (video::last_encoder_probe_supported_yuv444_for_codec[2]) {
         codec_mode_flags |= SCM_AV1_HIGH10_444;
       }
+    }
+    if (video::raw_encoder_active) {
+      codec_mode_flags |= video::SCM_RAW_NV12;
     }
     tree.put("root.ServerCodecModeSupport", codec_mode_flags);
 
